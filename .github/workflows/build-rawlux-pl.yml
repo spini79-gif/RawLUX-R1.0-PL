@@ -35,15 +35,15 @@ jobs:
           gh release download R1.0 --repo koboltzz/RawLUX --pattern "RawLUX-R1.0-arm64-v8a.apk" --dir orig_apk
           java -jar tools_bin/apktool.jar d -f orig_apk/RawLUX-R1.0-arm64-v8a.apk -o apk_dec
 
-      - name: Auto-extract and translate all UI strings from app/
+      - name: Extract and translate ALL UI literals from app/
         run: |
           python3 - << 'EOF'
           import glob, os, re, time
-          import xml.etree.ElementTree as ET
           from deep_translator import GoogleTranslator
 
-          # 1. Extract only human-readable UI strings from src_rawlux/app/ (ignoring upstream/ & technical logs)
           ui_strings = set()
+
+          # 1. All layout XML text/hint attributes
           for xf in glob.glob("src_rawlux/app/res/layout*/*.xml"):
               with open(xf, "r", encoding="utf-8", errors="ignore") as f:
                   for m in re.finditer(r'android:(?:text|hint)="([^"@][^"]+)"', f.read()):
@@ -51,30 +51,50 @@ jobs:
                       if len(s) > 1 and not s.isdigit():
                           ui_strings.add(s)
 
+          # 2. Extract ALL human-readable string literals across src_rawlux/app/java/**/*.kt
+          skip_prefixes = (
+              "android.", "androidx.", "java.", "kotlin.", "com.", "org.",
+              "GL_", "VK_", "EGL_", "SELECT ", "INSERT ", "UPDATE ", "DELETE ",
+              "CREATE ", "DROP ", "ALTER ", "PRAGMA ", "http", "content://", "file://"
+          )
+          skip_exact = {
+              "UTF-8", "RGBA", "RGB", "YUV", "RAW", "DNG", "JPEG", "JPG", "MP4",
+              "HEVC", "AVC", "H264", "H265", "ISO", "WB", "EV", "AF", "AE", "AWB",
+              "HDR", "SDR", "LUT", "OIS", "EIS", "ZSL", "FPS", "OK", "ID", "CPU", "GPU"
+          }
+
           for kf in glob.glob("src_rawlux/app/java/**/*.kt", recursive=True):
               with open(kf, "r", encoding="utf-8", errors="ignore") as f:
                   txt = f.read()
-              # Match string literals inside UI calls (Text, title, subtitle, summary, label, Section, Switch, Toggle, etc.)
-              for m in re.finditer(r'(?:title|subtitle|summary|label|text|description|header|section|Section|Row|Switch|Slider|Option|Dialog|Toast|makeText)\s*[\(=]\s*"([^"\\]{2,140})"', txt, re.IGNORECASE):
+              # Strip Log.d / Log.e / Log.i / Log.w / Log.v lines so we don't translate debug logs
+              clean_lines = [
+                  ln for ln in txt.splitlines()
+                  if not re.search(r'\bLog\.[deiwv]\s*\(', ln)
+              ]
+              clean_txt = "\n".join(clean_lines)
+
+              for m in re.finditer(r'"([^"\\\n]{2,160})"', clean_txt):
                   s = m.group(1).strip()
-                  if re.search(r'[A-Za-z]{2,}', s) and not any(x in s for x in ("android.", "com.", "GL_", "VK_", "SELECT ", "CREATE ", "%s", "%d", "http", "://", "/", "_")):
-                      ui_strings.add(s)
+                  if s in skip_exact or s.startswith(skip_prefixes):
+                      continue
+                  # Must contain at least 2 letters and start with a letter or '+' or number+space
+                  if not re.search(r'[A-Za-z]{2,}', s):
+                      continue
+                  # Skip snake_case, camelCase, file paths, format specifiers, mime types
+                  if "_" in s or "/" in s or "\\" in s or "%" in s or "$" in s or "{" in s:
+                      continue
+                  if re.match(r'^[a-z]+[A-Z][A-Za-z0-9]*$', s):
+                      continue
+                  if re.match(r'^[a-z0-9\-\.]+$', s) and " " not in s:
+                      continue
+                  ui_strings.add(s)
 
-          # Also extract multi-word English sentences from app/java
-          for kf in glob.glob("src_rawlux/app/java/**/*.kt", recursive=True):
-              with open(kf, "r", encoding="utf-8", errors="ignore") as f:
-                  for m in re.finditer(r'"([A-Z][a-z]+(?:\s+[A-Za-z0-9\(\)\.,:%+–—\-/]+){1,20})"', f.read()):
-                      s = m.group(1).strip()
-                      if not any(x in s for x in ("SELECT ", "INSERT ", "UPDATE ", "DELETE ", "CREATE ", "DROP ", "Error ", "Failed ", "Camera2 ", "EGL ", "Vulkan ", "JNI ")):
-                          ui_strings.add(s)
-
-          print(f"Found {len(ui_strings)} UI strings in src_rawlux/app/. Translating to Polish...")
+          print(f"Extracted {len(ui_strings)} clean UI strings. Translating to Polish...")
 
           translator = GoogleTranslator(source="en", target="pl")
           translations = {}
           sorted_strings = sorted(ui_strings, key=len, reverse=True)
 
-          # Batch translate in chunks of 40 strings
           for i in range(0, len(sorted_strings), 40):
               batch = sorted_strings[i:i+40]
               try:
@@ -82,11 +102,11 @@ jobs:
                   for src, dst in zip(batch, res):
                       if dst and dst != src:
                           translations[src] = dst
-                  time.sleep(0.4)
+                  time.sleep(0.35)
               except Exception as e:
                   print("Batch warning:", e)
 
-          print(f"Successfully translated {len(translations)} UI strings!")
+          print(f"Translated {len(translations)} strings!")
 
           def to_smali_unicode(s):
               out = []
@@ -99,7 +119,6 @@ jobs:
                       out.append(ch)
               return "".join(out)
 
-          # Apply to layout XMLs
           for xf in glob.glob("apk_dec/res/layout*/*.xml"):
               with open(xf, "r", encoding="utf-8", errors="ignore") as f:
                   txt = f.read()
@@ -111,7 +130,6 @@ jobs:
                   with open(xf, "w", encoding="utf-8") as f:
                       f.write(new_txt)
 
-          # Apply to Smali files
           smali_patched = 0
           for sf in glob.glob("apk_dec/smali*/**/*.smali", recursive=True):
               with open(sf, "r", encoding="utf-8", errors="ignore") as f:
@@ -127,7 +145,7 @@ jobs:
                       f.write(new_txt)
                   smali_patched += 1
 
-          print(f"Patched {smali_patched} Smali files automatically!")
+          print(f"Patched {smali_patched} Smali files!")
           EOF
 
       - name: Rebuild and sign RawLUX PL APK
