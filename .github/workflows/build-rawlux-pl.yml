@@ -28,7 +28,7 @@ jobs:
           gh release download R1.0 --repo koboltzz/RawLUX --pattern "RawLUX-R1.0-arm64-v8a.apk" --dir orig_apk
           java -jar tools_bin/apktool.jar d -f orig_apk/RawLUX-R1.0-arm64-v8a.apk -o apk_dec
 
-      - name: Apply complete Polish translation (all screens + Lenses + About)
+      - name: Apply complete Polish translation
         run: |
           python3 - << 'EOF'
           import glob, os, xml.etree.ElementTree as ET
@@ -181,6 +181,48 @@ jobs:
               "DNG calibration, compression and vendor keys": "Kalibracja DNG, kompresja i klucze producenta",
               "Camera streams, preview, exposure overlay and RAW meter": "Strumienie aparatu, podgląd, nakładka ekspozycji i pomiar RAW",
 
+              # Viewfinder, RAW capture dialogs, Vendor keys & RAW DNG calibration (new screenshots)
+              "Automatic": "Automatyczny",
+              "Auto (JPG VF)": "Auto (wizjer JPG)",
+              "Average": "Średni",
+              "Uncompressed (widest compatibility)": "Bez kompresji (najszersza zgodność)",
+              "Lossless JPEG (broad compatibility)": "Bezstratny JPEG (szeroka zgodność)",
+              "JXL lossless (DNG 1.7, smaller)": "Bezstratny JXL (DNG 1.7, mniejszy)",
+              "AUTO (Android → TinyDNG fallback)": "AUTO (Android → awaryjnie TinyDNG)",
+              "ANDROID (official DngCreator)": "ANDROID (oficjalny DngCreator)",
+              "Compatibility (lens shading baked)": "Zgodność (wypalone winietowanie obiektywu)",
+              "Session keys load before the session opens. Request keys ride every capture. Black/white levels are not camera keys — set them under Sensor levels.": "Klucze sesji ładują się przed jej otwarciem. Klucze żądań działają przy każdym zdjęciu. Poziomy czerni i bieli ustawia się w sekcji Poziomy matrycy.",
+              "Add": "Dodaj",
+              "Add key": "Dodaj klucz",
+              "Add Vivo DCG preset (off)": "Dodaj preset Vivo DCG (wył.)",
+              "Lens": "Obiektyw",
+              "Keys advertised on this lens": "Klucze obsługiwane przez ten obiektyw",
+              "Reopen camera (applies session keys)": "Uruchom ponownie aparat (stosuje klucze sesji)",
+              "RAW preview frame rate": "Klatkaż podglądu RAW",
+              "Default (30 FPS)": "Domyślny (30 kl./s)",
+              "RAW frame rate affects sensor mode selection, not LOG recording FPS. Reopen after changing it. Actual RAW cadence depends on the sensor and exposure.": "Klatkaż RAW wpływa na wybór trybu matrycy, a nie FPS nagrywania LOG. Uruchom ponownie aparat po zmianie.",
+              "Session operating mode": "Tryb pracy sesji",
+              "Default (0)": "Domyślny (0)",
+              "Share": "Udostępnij",
+              "Export keys (copy text)": "Eksportuj klucze (kopiuj tekst)",
+              "Import keys": "Importuj klucze",
+              "Reset all": "Resetuj wszystko",
+              "RAW DNG calibration": "Kalibracja RAW DNG",
+              "Device default preserves the DNG tags reported by this sensor. Custom replaces only the selected tag.": "Domyślne ustawienie urządzenia zachowuje tagi DNG matrycy. Własne zastępuje tylko wybrany tag.",
+              "Sensor levels": "Poziomy matrycy",
+              "Black RGGB and white level": "Poziom czerni RGGB i bieli",
+              "Noise model": "Model szumu",
+              "R, G and B scale / offset pairs": "Pary skali i przesunięcia R, G i B",
+              "Color matrices": "Macierze kolorów",
+              "ColorMatrix 1 and 2": "ColorMatrix 1 i 2",
+              "Camera calibration": "Kalibracja aparatu",
+              "CalibrationMatrix 1 and 2": "CalibrationMatrix 1 i 2",
+              "Forward matrices": "Macierze przejścia",
+              "ForwardMatrix 1 and 2": "ForwardMatrix 1 i 2",
+              "PROGRAM AE limits": "Limity PROGRAM AE",
+              "ISO/shutter bounds for this lens": "Zakresy ISO i migawki dla tego obiektywu",
+              "Session + request tags for this lens": "Tagi sesji i żądań dla tego obiektywu",
+
               # Photo & JPEG Look
               "50 MP RAW": "RAW 50 MP",
               "Full-resolution RAW (no remosaic)": "Pełna rozdzielczość RAW (bez demozaikowania)",
@@ -250,7 +292,7 @@ jobs:
               "Sky protection": "Ochrona nieba",
               "Highlight shoulder": "Próg świateł",
               "Restore RawLUX AgX": "Przywróć RawLUX AgX",
-              "Reset official AgX Base": "Przywróć oficjalny AgX Base",
+              "Reset official AgX Base": "Przywrć oficjalny AgX Base",
               "Advanced tone & color": "Zaawansowane tony i kolory",
               "Tone mapping, color and highlight controls": "Mapowanie tonów, kolory i kontrola świateł",
               "Demosaic, highlight reconstruction and color cleanup": "Demozaikowanie, rekonstrukcja świateł i czyszczenie koloru",
@@ -385,7 +427,7 @@ jobs:
               "Enable capture sharpening": "Włącz wyostrzanie przechwytywania",
               "Sharpening strength": "Siła wyostrzania",
 
-              # Lenses screen (image 2)
+              # Lenses screen
               "Choose one camera route per lens to show it in the viewfinder switcher.": "Wybierz jedną ścieżkę aparatu na obiektyw, aby wyświetlić ją w przełączniku wizjera.",
               "Show focal lengths": "Pokaż ogniskowe",
               "One per lens": "Po jednym na obiektyw",
@@ -408,7 +450,7 @@ jobs:
               "Re-test autofocus": "Przetestuj ponownie autofokus",
               "Use direct physical IDs first. Greyed routes remain selectable for features unavailable directly, such as Xiaomi sensor modes or zoom.": "Najpierw używaj bezpośrednich fizycznych ID. Wyszarzone ścieżki pozostają dostępne dla funkcji wymagających trybów pośrednich.",
 
-              # Debug & About screen (image 1)
+              # Debug & About screen
               "Camera diagnostics": "Diagnostyka aparatu",
               "Camera2 debug overlay": "Nakładka diagnostyczna Camera2",
               "RAW viewfinder debug overlay": "Nakładka diagnostyczna wizjera RAW",
