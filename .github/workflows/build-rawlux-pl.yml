@@ -7,15 +7,9 @@ permissions:
   contents: read
 
 jobs:
-  auto-translate-rawlux:
+  build-rawlux-pl:
     runs-on: ubuntu-latest
     steps:
-      - name: Clone official RawLUX source
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh repo clone koboltzz/RawLUX src_rawlux -- --depth 1
-
       - name: Install apktool, apksigner and translator
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -35,78 +29,361 @@ jobs:
           gh release download R1.0 --repo koboltzz/RawLUX --pattern "RawLUX-R1.0-arm64-v8a.apk" --dir orig_apk
           java -jar tools_bin/apktool.jar d -f orig_apk/RawLUX-R1.0-arm64-v8a.apk -o apk_dec
 
-      - name: Extract and translate ALL UI literals from app/
+      - name: Apply full Polish translation (welcome screen + all 28 screens + auto-fill)
         run: |
           python3 - << 'EOF'
           import glob, os, re, time
+          import xml.etree.ElementTree as ET
           from deep_translator import GoogleTranslator
 
-          ui_strings = set()
+          translations = {
+              # Welcome screen (first launch)
+              "Independent fork of RawLens 2.4.67": "Niezależny fork RawLens 2.4.67",
+              "Sensor RAW. Offline. No account.": "Matryca RAW. Offline. Bez konta.",
+              "Allow camera": "Zezwól na dostęp do aparatu",
 
-          # 1. All layout XML text/hint attributes
-          for xf in glob.glob("src_rawlux/app/res/layout*/*.xml"):
-              with open(xf, "r", encoding="utf-8", errors="ignore") as f:
-                  for m in re.finditer(r'android:(?:text|hint)="([^"@][^"]+)"', f.read()):
-                      s = m.group(1).strip()
-                      if len(s) > 1 and not s.isdigit():
-                          ui_strings.add(s)
+              # Main viewfinder & quick panels
+              "SHUTTER PRIORITY": "PRIORYTET MIGAWKI",
+              "PROGRAM": "PROGRAM",
+              "APERTURE": "PRZYSŁONA",
+              "MANUAL": "RĘCZNY",
+              "READY": "GOTOWY",
+              "Monitor": "Podgląd",
+              "Capture": "Przechwytywanie",
+              "Merge": "Składanie (Merge)",
+              "Tools": "Narzędzia",
+              "GRID": "SIATKA",
+              "SCOPE": "WYKRES",
+              "LEVEL": "POZIOMICA",
+              "METER": "POMIAR",
+              "OVERLAY": "NAKŁADKA",
+              "RAW VF": "PODGLĄD RAW",
+              "TIMER": "SAMOWYZWALACZ",
+              "DRIVE": "TRYB ZDJĘĆ",
+              "BRACKETS": "BRAKETING",
+              "SINGLE": "POJEDYNCZE",
+              "EV BRACKET": "BRAKETING EV",
+              "FLASH": "LAMPA",
+              "B&W": "CZ.-B.",
+              "NIGHT": "NOC",
+              "CENTER": "CENTRALNY",
 
-          # 2. Extract ALL human-readable string literals across src_rawlux/app/java/**/*.kt
-          skip_prefixes = (
-              "android.", "androidx.", "java.", "kotlin.", "com.", "org.",
-              "GL_", "VK_", "EGL_", "SELECT ", "INSERT ", "UPDATE ", "DELETE ",
-              "CREATE ", "DROP ", "ALTER ", "PRAGMA ", "http", "content://", "file://"
-          )
-          skip_exact = {
-              "UTF-8", "RGBA", "RGB", "YUV", "RAW", "DNG", "JPEG", "JPG", "MP4",
-              "HEVC", "AVC", "H264", "H265", "ISO", "WB", "EV", "AF", "AE", "AWB",
-              "HDR", "SDR", "LUT", "OIS", "EIS", "ZSL", "FPS", "OK", "ID", "CPU", "GPU"
+              # Settings root & subtitles
+              "Settings": "Ustawienia",
+              "CAPTURE": "PRZECHWYTYWANIE",
+              "General": "Ogólne",
+              "RAW capture, viewfinder, location, backup & restore": "Zapis RAW, wizjer, lokalizacja, kopia i przywracanie",
+              "Photo": "Zdjęcia",
+              "File format, photo output and DNG tools": "Format pliku, wyjście zdjęć i narzędzia DNG",
+              "Video": "Wideo",
+              "RAW and encoded video, audio, stabilization, monitoring": "Wideo RAW i kodowane, dźwięk, stabilizacja, podgląd",
+              "EXPOSURE & METERING": "EKSPOZYCJA I POMIAR",
+              "Exposure & metering": "Ekspozycja i pomiar",
+              "Exposure controls": "Sterowanie ekspozycją",
+              "Shutter range, white balance, HDR and bracketing": "Zakres migawki, balans bieli, HDR i braketing",
+              "Program AE by lens": "Program AE według obiektywu",
+              "Set brightness, metering, ISO and shutter limits for each lens": "Jasność, pomiar, limity ISO i migawki dla obiektywu",
+              "PROCESSING": "PRZETWARZANIE",
+              "JPEG options": "Opcje JPEG",
+              "Quality, chroma sampling, Ultra HDR, denoise and sharpening": "Jakość, próbkowanie barw, Ultra HDR, odszumianie i ostrość",
+              "Burst": "Seria zdjęć",
+              "Zero shutter lag, gyro sidecars, offline merges": "Zerowe opóźnienie migawki, dane żyroskopu, składanie offline",
+              "HDR+, MFSR and LK-R burst merges": "Składanie serii HDR+, MFSR oraz LK-R",
+              "Details": "Szczegóły",
+              "RAW denoise (classic or network), capture sharpening": "Odszumianie RAW (klasyczne lub sieciowe), wyostrzanie",
+              "CAMERA": "APARAT",
+              "Lenses": "Obiektywy",
+              "APP": "APLIKACJA",
+              "Debug": "Diagnostyka",
+              "App log, camera diagnostics, debug frames": "Dziennik aplikacji, diagnostyka aparatu, klatki debugowania",
+              "About": "O aplikacji",
+              "Version, licences, updates": "Wersja, licencje, aktualizacje",
+
+              # General screen
+              "SHUTTER": "MIGAWKA",
+              "Shutter sound": "Dźwięk migawki",
+              "Photo vibration": "Wibracja przy zdjęciu",
+              "RAW capture": "Przechwytywanie RAW",
+              "DNG calibration, compression and vendor keys": "Kalibracja DNG, kompresja i klucze producenta",
+              "Viewfinder": "Wizjer",
+              "Camera streams, preview, exposure overlay and RAW meter": "Strumienie aparatu, podgląd, nakładka ekspozycji i pomiar RAW",
+              "GESTURES": "GESTY",
+              "Swipe on the viewfinder opens panels": "Przesunięcie palcem po wizjerze otwiera panele",
+              "FOCUS ASSIST": "WSPOMAGANIE OSTROŚCI",
+              "Focus peaking": "Wspomaganie ostrości (Peaking)",
+              "Focus magnifier": "Lupa ostrości",
+              "Peaking color": "Kolor podświetlenia ostrości",
+              "Save GPS location (photos + MP4 video)": "Zapisuj lokalizację GPS (zdjęcia + wideo MP4)",
+              "BATTERY": "BATERIA",
+              "Pause camera while in Settings": "Wstrzymuj aparat podczas pobytu w Ustawieniach",
+              "Backup & restore": "Kopia zapasowa i przywracanie",
+              "Export or import your preferences": "Eksportuj lub importuj swoje ustawienia",
+
+              # Photo screen
+              "PACKAGE SPOOFING": "MASKOWANIE PAKIETU",
+              "Open camera as": "Otwórz aparat jako",
+              "RAW ImageReader usage": "Użycie RAW ImageReader",
+              "RAW & DNG tools": "Narzędzia RAW i DNG",
+              "Develop DNGs and custom RAW reader": "Wywoływanie plików DNG i własny czytnik RAW",
+              "HOT PIXELS": "GORĄCE PIKSELE",
+              "Remove hot pixels in merges": "Usuwaj gorące piksele przy składaniu",
+              "Calibrate hot pixels": "Kalibruj gorące piksele",
+              "Clear hot-pixel maps": "Wyczyść mapy gorących pikseli",
+              "FILE FORMAT": "FORMAT PLIKU",
+              "Format": "Format",
+              "PHOTO OUTPUT": "WYJŚCIE ZDJĘĆ",
+              "Photo LUT": "LUT dla zdjęć",
+              "Black & white": "Czerń i biel",
+              "Mode and colour DNG": "Tryb i kolorowy DNG",
+              "LIGHT & COLOR": "ŚWIATŁO I KOLOR",
+              "Active D-Lighting": "Aktywny D-Lighting",
+              "Processing": "Przetwarzanie",
+              "Demosaic, highlight reconstruction and color cleanup": "Demozaikowanie, rekonstrukcja świateł i czyszczenie koloru",
+              "TONE MAPPER": "MAPOWANIE TONÓW",
+              "Reset AgX to defaults": "Przywróć domyślne AgX",
+              "Advanced tone & color": "Zaawansowane tony i kolory",
+              "Tone mapping, color and highlight controls": "Mapowanie tonów, kolory i kontrola świateł",
+
+              # Video & sub-screens
+              "RECORDING MONITOR": "MONITOR NAGRYWANIA",
+              "Preview sleep": "Usypianie podglądu",
+              "Never": "Nigdy",
+              "ENCODED VIDEO": "WIDEO KODOWANE",
+              "Record encoded video": "Nagrywaj wideo kodowane",
+              "Encoded Video crop": "Kadrowanie wideo kodowanego",
+              "Output profile": "Profil wyjściowy",
+              "Frame rate": "Klatkaż",
+              "Resolution": "Rozdzielczość",
+              "Codec": "Kodek",
+              "HEVC bit depth": "Głębia bitowa HEVC",
+              "HEVC 10-bit bitrate": "Przepływność HEVC 10-bit",
+              "APV quality": "Jakość APV",
+              "Demosaic": "Demozaikowanie",
+              "Monitoring & LUTs": "Podgląd i tablice LUT",
+              "S-Log3 assist and LUT settings": "Wspomaganie S-Log3 i ustawienia LUT",
+              "AUDIO": "DŹWIĘK",
+              "Video sound": "Dźwięk wideo",
+              "RAW video": "Wideo RAW",
+              "CRAW compression, crop and capture options": "Kompresja CRAW, kadrowanie i opcje nagrywania",
+              "Locks on record": "Blokady podczas nagrywania",
+              "Exposure, white balance and focus": "Ekspozycja, balans bieli i ostrość",
+              "Stabilization": "Stabilizacja",
+              "Output and motion settings": "Ustawienia wyjścia i ruchu",
+              "Recording folder": "Folder nagrań",
+              "Storage and recovery": "Pamięć i odzyskiwanie",
+              "RAW VIDEO": "WIDEO RAW",
+              "RAW frame rate": "Klatkaż RAW",
+              "Default": "Domyślny",
+              "Compression": "Kompresja",
+              "RAW video crop": "Kadrowanie wideo RAW",
+              "Binning (half resolution)": "Binning (połowa rozdzielczości)",
+              "Binning output": "Wyjście binningu",
+              "DCT denoise": "Odszumianie DCT",
+              "Save Gyroflow file (.gcsv)": "Zapisuj plik Gyroflow (.gcsv)",
+              "LOCKS ON RECORD": "BLOKADY PODCZAS NAGRYWANIA",
+              "Lock exposure on record": "Blokuj ekspozycję podczas nagrywania",
+              "Lock white balance on record": "Blokuj balans bieli podczas nagrywania",
+              "Lock focus on record": "Blokuj ostrość podczas nagrywania",
+              "STABILIZATION": "STABILIZACJA",
+              "Stabilized output": "Stabilizowane wyjście",
+              "RECORDING FOLDER": "FOLDER NAGRAŃ",
+              "Choose recording folder": "Wybierz folder nagrań",
+              "Use Downloads/RawLens": "Użyj Downloads/RawLens",
+              "Recover older RAW recordings": "Odzyskaj starsze nagrania RAW",
+
+              # Exposure controls & sub-screens
+              "MANUAL EXPOSURE": "EKSPOZYCJA RĘCZNA",
+              "Extended shutter range": "Rozszerzony zakres czasu migawki",
+              "AUTO WHITE BALANCE TASTE": "PREFERENCJA AUTOMATYCZNEGO BALANSU BIELI",
+              "RAW-driven Program AE": "Program AE sterowany sygnałem RAW",
+              "Expose to the right: headroom and limits": "Naświetlanie do prawej: zapas świateł i limity",
+              "Two-exposure RAW HDR": "Dwuklatkowy RAW HDR",
+              "Exposure brackets": "Braketing ekspozycji",
+              "Bracket spacing and merge": "Odstęp klatek braketingu i składanie",
+              "FACE PRIORITY": "PRIORYTET TWARZY",
+              "Face-priority AF/AE": "AF/AE z priorytetem twarzy",
+              "FOCUS POINT": "PUNKT OSTROŚCI",
+              "AF-C with focus point": "Ciągły AF-C z punktem ostrości",
+              "RAW-measured single exposure": "Pojedyncza ekspozycja mierzona z RAW",
+              "Highlight headroom": "Zapas w światłach",
+              "ISO ceiling": "Górny limit ISO",
+              "Two-exposure capture": "Przechwytywanie dwóch ekspozycji",
+              "EXPOSURE BRACKETS": "BRAKETING EKSPOZYCJI",
+              "Wide bracket (±4 EV)": "Szeroki braketing (±4 EV)",
+              "LK-R test bracket": "Braketing testowy LK-R",
+
+              # Program AE by lens
+              "LENS TO CONFIGURE": "OBIEKTYW DO KONFIGURACJI",
+              "Switch editing lens · Viewfinder stays on the current lens": "Zmień edytowany obiektyw · Wizjer pozostaje na bieżącym",
+              "PROGRAM EXPOSURE": "EKSPOZYCJA PROGRAMOWA",
+              "Scene brightness": "Jasność sceny",
+              "Natural": "Naturalna",
+              "Show brightness targets": "Pokaż cele jasności",
+              "Lock": "Blokada",
+              "Metering": "Pomiar",
+              "Digital gain": "Wzmocnienie cyfrowe",
+
+              # JPEG options
+              "JPEG ENCODING": "KODOWANIE JPEG",
+              "JPEG quality": "Jakość JPEG",
+              "Higher quality makes larger files": "Wyższa jakość tworzy większe pliki",
+              "JPEG chroma subsampling": "Podpróbkowanie chrominancji JPEG",
+              "JPEG FINISHING": "WYKOŃCZENIE JPEG",
+              "Chroma denoise": "Odszumianie chrominancji",
+              "Color noise before JPEG encoding. Above 75%, LK-R targets extra color specks at high ISO.": "Szum kolorowy przed kodowaniem JPEG. Powyżej 75% LK-R usuwa dodatkowe plamki przy wysokim ISO.",
+              "Luma denoise": "Odszumianie luminancji",
+              "Above ISO 1600. High values can soften fine textures.": "Powyżej ISO 1600. Wysokie wartości mogą zmiękczać drobne tekstury.",
+              "Edge sharpening": "Wyostrzanie krawędzi",
+              "Sharpens defined edges and softer lines. Higher values can emphasize fine grain.": "Wyostrza wyraźne krawędzie i miękkie linie. Wyższe wartości mogą uwydatnić drobne ziarno.",
+              "Edge color cleanup": "Czyszczenie koloru krawędzi",
+              "Reduces colored speckles along the frame without cropping. Only for LK-R photos above ISO 1600 with Chroma denoise enabled. Leave off for faster processing.": "Redukuje kolorowe plamki przy krawędzi kadru bez przycinania. Tylko dla zdjęć LK-R powyżej ISO 1600 z włączonym odszumianiem chrominancji.",
+              "JPEG COLOR & HDR": "KOLOR JPEG I HDR",
+              "Ultra HDR JPEG (Android 14+ gainmap)": "Ultra HDR JPEG (mapa wzmocnienia Android 14+)",
+              "Local highlight compression (SDR)": "Lokalna kompresja świateł (SDR)",
+              "Clipping protection (SDR)": "Ochrona przed przepaleniem (SDR)",
+              "Display P3 JPEG": "Przestrzeń barw Display P3 JPEG",
+
+              # Burst & Gyro sidecars
+              "OFFLINE BURST MERGES": "SKŁADANIE SERII OFFLINE",
+              "Merges": "Złożenia",
+              "Develop saved bursts": "Wywołaj zapisane serie zdjęć",
+              "Save bursts for later merging": "Zapisuj serie zdjęć do późniejszego złożenia",
+              "RAW zero shutter lag": "RAW bez opóźnienia migawki (ZSL)",
+              "ZSL CAPTURE": "PRZECHWYTYWANIE ZSL",
+              "Top up with fresh frames": "Uzupełniaj świeżymi klatkami",
+              "Disabled in settings": "Wyłączone w ustawieniach",
+              "Burst gyro sidecars": "Pliki żyroskopu dla serii",
+              "Gyro data saved beside bursts": "Dane żyroskopu zapisywane obok serii",
+              "BURST GYRO SIDECARS": "PLIKI ŻYROSKOPU DLA SERII",
+              "Choose photo folder": "Wybierz folder zdjęć",
+
+              # Merge, LK-R, MFSR, HDR+
+              "Auto Highlights only": "Automatycznie tylko światła",
+              "At ISO 1600 or higher, use short and normal exposures to reduce motion blur. Your selected bracket returns in brighter light. Off stays off.": "Przy ISO 1600 lub wyższym używa krótkiej i normalnej ekspozycji, by zmniejszyć rozmycie ruchu.",
+              "Battery saver": "Oszczędzanie baterii",
+              "One worker with pauses limits peak load. If a merge takes 20% longer at 25% lower power, it uses 10% less energy.": "Jeden wątek z przerwami ogranicza szczytowe obciążenie i zużywa o 10% mniej energii.",
+              "Less ghosting in S mode": "Mniej rozmycia ruchu w trybie S",
+              "Shutter priority (S) uses up to 3 frames to reduce motion artifacts. Fewer frames can mean more noise.": "Priorytet migawki (S) używa do 3 klatek, aby ograniczyć artefakty ruchu.",
+              "Multi-frame super-resolution and Lab controls": "Wieloklatkowa super-rozdzielczość i opcje Lab",
+              "Lucas-Kanade merge, denoising and Lab controls": "Składanie Lucas-Kanade, odszumianie i opcje Lab",
+              "HDR+ merge": "Składanie HDR+",
+              "Automatic or manual merge strength": "Automatyczna lub ręczna siła składania",
+              "Adaptive denoise for 2× SR": "Adaptacyjne odszumianie dla 2× SR",
+              "LK-R base denoise": "Bazowe odszumianie LK-R",
+              "During RAW merge · Range 0.1 to 3.0": "Podczas składania RAW · Zakres 0.1 do 3.0",
+              "Rebuild blown highlights": "Odbudowuj przepalone światła",
+              "Highlight protection (EV)": "Ochrona świateł (EV)",
+              "Burst around shutter press": "Seria wokół naciśnięcia migawki",
+              "Show expert tuning (LK-R Lab)": "Pokaż strojenie eksperckie (LK-R Lab)",
+              "Solver iterations. Fewer = faster, less fine detail.": "Iteracje solvera. Mniej = szybciej, mniej drobnych detali.",
+              "Gradient steps on the data term per iteration.": "Kroki gradientu na iterację.",
+              "How often the DCT denoiser runs, when enabled.": "Jak często uruchamia się odszumiacz DCT.",
+              "Prior strength at clean daylight noise (DSLR look).": "Siła wygładzania w świetle dziennym (wygląd lustrzanki).",
+              "Prior strength at night noise.": "Siła wygładzania szumu nocnego.",
+              "Fine grain returned in daylight.": "Drobne ziarno zachowane w dzień.",
+              "Fine grain returned at night.": "Drobne ziarno zachowane w nocy.",
+              "Motion rejection": "Odrzucanie ruchu",
+              "Reject frames where they disagree (moving objects).": "Odrzucaj klatki z niezgodnością (poruszające się obiekty).",
+              "Misregistration allowed at edges (LR px).": "Dopuszczalne przesunięcie na krawędziach (px).",
+              "Spread a rejection over this radius (LR px).": "Rozszerz odrzucenie na ten promień (px).",
+              "Reject frames that disagree with the reference frame (moving water). 0 = off.": "Odrzucaj klatki niezgodne z bazową (np. płynąca woda). 0 = wył.",
+              "Misregistration allowed by the reference check.": "Dopuszczalne przesunięcie względem klatki bazowej.",
+              "Even out rejected areas": "Wyrównaj odrzucone obszary",
+              "Denoise harder where frames were rejected.": "Odszumiaj mocniej w miejscach odrzucenia klatek.",
+              "Local motion": "Ruch lokalny",
+              "Per-16px-block motion (wind, parallax).": "Ruch w blokach 16 px (wiatr, paralaksa).",
+              "Base value; scaled up automatically with noise.": "Wartość bazowa; skalowana automatycznie z szumem.",
+              "After 4 warm-up iterations. 1 = every iteration.": "Po 4 iteracjach rozgrzewki. 1 = każda iteracja.",
+              "Per-tile alignment": "Wyrównywanie kafelkowe",
+              "Align each tile on its own (sharp corners).": "Wyrównuj każdy kafelek osobno (ostre rogi).",
+              "Keeps the denoiser from shifting colour (px). 0 = off.": "Zapobiega przesunięciu koloru przez odszumiacz (px). 0 = wył.",
+              "Extra denoise in daylight shadows. 0 = off.": "Dodatkowe odszumianie w cieniach dziennych. 0 = wył.",
+              "Smooth shadow colour noise in daylight. 0 = off.": "Wygładzaj szum kolorowy w cieniach w dzień. 0 = wył.",
+              "Bayer pattern filter": "Filtr wzoru Bayera",
+              "Removes zipper / grid patterns.": "Usuwa wzory siatki i zamka błyskawicznego.",
+              "Raw level treated as clipped.": "Poziom RAW traktowany jako prześwietlony.",
+              "Video demosaic start": "Start demozaikowania wideo",
+              "Start from the encoded-video demosaic (off = bilinear).": "Rozpocznij od demozaikowania wideo (wył. = dwuliniowe).",
+              "Data step size; above 1.95 can diverge.": "Rozmiar kroku; powyżej 1.95 może być niestabilny.",
+              "Overlap between tiles (px).": "Zakładka między kafelkami (px).",
+              "Tiles solved at once (GPU/CPU overlap).": "Kafelki przetwarzane jednocześnie (GPU/CPU).",
+              "First denoise level, in multiples of the noise.": "Pierwszy poziom odszumiania jako wielokrotność szumu.",
+              "Reset LK-R Lab to defaults": "Przywróć domyślne LK-R Lab",
+              "S.3 artefact rejection": "Odrzucanie artefaktów S.3",
+              "Zipper artefact correction": "Korekcja artefaktów siatki",
+              "Rexturation detail at 1×": "Rekonstrukcja detali przy 1×",
+              "Green fit at 1×": "Dopasowanie zieleni przy 1×",
+              "Green fit at 2×": "Dopasowanie zieleni przy 2×",
+              "Learned merge kernels": "Wyuczone jądra składania",
+              "Fast alignment (Halide CPU)": "Szybkie wyrównywanie (Halide CPU)",
+              "RT capture sharpening": "Wyostrzanie w czasie rzeczywistym",
+              "Experimental two-band reconstruction": "Eksperymentalna rekonstrukcja dwupasmowa",
+              "Learned noise model": "Wyuczony model szumu",
+              "2× super-resolution": "Super-rozdzielczość 2×",
+              "Show MFSR Lab": "Pokaż opcje MFSR Lab",
+              "Auto strength": "Automatyczna siła",
+
+              # Details, Lenses, Debug, About
+              "RAW DENOISE": "ODSZUMIANIE RAW",
+              "Enable RAW denoise": "Włącz odszumianie RAW",
+              "Denoiser": "Odszumiacz",
+              "Remove": "Usuwaj",
+              "Luma and chroma": "Luminancję i chrominancję",
+              "CAPTURE SHARPENING": "WYOSTRZANIE PRZECHWYTYWANIA",
+              "Enable capture sharpening": "Włącz wyostrzanie przechwytywania",
+              "Sharpening strength": "Siła wyostrzania",
+              "Low": "Niska",
+              "Choose one camera route per lens to show it in the viewfinder switcher.": "Wybierz jedną ścieżkę aparatu na obiektyw do paska przełączania.",
+              "Show focal lengths": "Pokaż ogniskowe",
+              "One per lens": "Po jednym na obiektyw",
+              "Clear": "Wyczyść",
+              "Nothing checked yet.": "Nic jeszcze nie zaznaczono.",
+              "Add a lens manually": "Dodaj obiektyw ręcznie",
+              "Add lens ID": "Dodaj ID obiektywu",
+              "Custom lenses": "Własne obiektywy",
+              "+ New custom lens": "+ Nowy własny obiektyw",
+              "MORE": "WIĘCEJ",
+              "Export profiles ZIP": "Eksportuj profile ZIP",
+              "Import profiles ZIP": "Importuj profile ZIP",
+              "Viewfinder order & names": "Kolejność i nazwy w wizjerze",
+              "Copy lens report": "Kopiuj raport obiektywów",
+              "Re-test autofocus": "Przetestuj ponownie autofokus",
+              "Save": "Zapisz",
+              "Cancel": "Anuluj",
+              "CAMERA DIAGNOSTICS": "DIAGNOSTYKA APARATU",
+              "Camera2 debug overlay": "Nakładka diagnostyczna Camera2",
+              "RAW viewfinder debug overlay": "Nakładka diagnostyczna wizjera RAW",
+              "APP LOG": "DZIENNIK APLIKACJI",
+              "Save app logs": "Zapisuj dzienniki aplikacji",
+              "Share latest log": "Udostępnij najnowszy dziennik",
+              "APP INFORMATION": "INFORMACJE O APLIKACJI",
+              "LICENSES": "LICENCJE",
+              "Open-source notices": "Informacje o oprogramowaniu open-source",
+              "Third-party credits and license terms": "Podziękowania i warunki licencji firm trzecich"
           }
 
-          for kf in glob.glob("src_rawlux/app/java/**/*.kt", recursive=True):
-              with open(kf, "r", encoding="utf-8", errors="ignore") as f:
-                  txt = f.read()
-              # Strip Log.d / Log.e / Log.i / Log.w / Log.v lines so we don't translate debug logs
-              clean_lines = [
-                  ln for ln in txt.splitlines()
-                  if not re.search(r'\bLog\.[deiwv]\s*\(', ln)
-              ]
-              clean_txt = "\n".join(clean_lines)
-
-              for m in re.finditer(r'"([^"\\\n]{2,160})"', clean_txt):
-                  s = m.group(1).strip()
-                  if s in skip_exact or s.startswith(skip_prefixes):
-                      continue
-                  # Must contain at least 2 letters and start with a letter or '+' or number+space
-                  if not re.search(r'[A-Za-z]{2,}', s):
-                      continue
-                  # Skip snake_case, camelCase, file paths, format specifiers, mime types
-                  if "_" in s or "/" in s or "\\" in s or "%" in s or "$" in s or "{" in s:
-                      continue
-                  if re.match(r'^[a-z]+[A-Z][A-Za-z0-9]*$', s):
-                      continue
-                  if re.match(r'^[a-z0-9\-\.]+$', s) and " " not in s:
-                      continue
-                  ui_strings.add(s)
-
-          print(f"Extracted {len(ui_strings)} clean UI strings. Translating to Polish...")
+          smali_files = glob.glob("apk_dec/smali*/**/*.smali", recursive=True)
+          extra_candidates = set()
+          for sf in smali_files:
+              with open(sf, "r", encoding="utf-8", errors="ignore") as f:
+                  for m in re.finditer(r'const-string [vp]\d+, "([A-Z][a-z]+(?:\s+[A-Za-z0-9\(\)\.,:%+–—\-/]+){1,14})"', f.read()):
+                      s = m.group(1).strip()
+                      if s not in translations and len(s) <= 120:
+                          if not any(x in s for x in ("SELECT ", "INSERT ", "UPDATE ", "DELETE ", "CREATE ", "Error ", "Failed ", "Camera2 ", "EGL ", "Vulkan ", "JNI ", "OpenGL", "Shader")):
+                              extra_candidates.add(s)
 
           translator = GoogleTranslator(source="en", target="pl")
-          translations = {}
-          sorted_strings = sorted(ui_strings, key=len, reverse=True)
-
-          for i in range(0, len(sorted_strings), 40):
-              batch = sorted_strings[i:i+40]
+          cand_list = sorted(extra_candidates)
+          for i in range(0, len(cand_list), 15):
+              batch = cand_list[i:i+15]
               try:
                   res = translator.translate_batch(batch)
                   for src, dst in zip(batch, res):
                       if dst and dst != src:
                           translations[src] = dst
-                  time.sleep(0.35)
-              except Exception as e:
-                  print("Batch warning:", e)
-
-          print(f"Translated {len(translations)} strings!")
+                  time.sleep(0.5)
+              except Exception:
+                  pass
 
           def to_smali_unicode(s):
               out = []
@@ -130,8 +407,18 @@ jobs:
                   with open(xf, "w", encoding="utf-8") as f:
                       f.write(new_txt)
 
+          sfile = "apk_dec/res/values/strings.xml"
+          if os.path.isfile(sfile):
+              tree = ET.parse(sfile)
+              for elem in tree.getroot():
+                  if elem.tag == "string" and elem.text in translations:
+                      elem.text = translations[elem.text]
+              tree.write(sfile, encoding="utf-8", xml_declaration=True)
+              os.makedirs("apk_dec/res/values-pl", exist_ok=True)
+              tree.write("apk_dec/res/values-pl/strings.xml", encoding="utf-8", xml_declaration=True)
+
           smali_patched = 0
-          for sf in glob.glob("apk_dec/smali*/**/*.smali", recursive=True):
+          for sf in smali_files:
               with open(sf, "r", encoding="utf-8", errors="ignore") as f:
                   txt = f.read()
               new_txt = txt
@@ -145,7 +432,7 @@ jobs:
                       f.write(new_txt)
                   smali_patched += 1
 
-          print(f"Patched {smali_patched} Smali files!")
+          print(f"DONE! Total translations applied: {len(translations)} across {smali_patched} Smali files!")
           EOF
 
       - name: Rebuild and sign RawLUX PL APK
