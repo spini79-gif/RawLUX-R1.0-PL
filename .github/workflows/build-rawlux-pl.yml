@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 jobs:
-  inspect-and-build:
+  extract-ui-strings:
     runs-on: ubuntu-latest
     steps:
       - name: Clone official RawLUX source
@@ -15,18 +15,29 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh repo clone koboltzz/RawLUX src_rawlux -- --depth 1
-          cd src_rawlux
-          find . -maxdepth 4 -not -path '*/.*'
 
-      - name: Find all UI strings in source code
+      - name: Dump all UI texts from app/java and app/res
         run: |
           python3 - << 'EOF'
-          import glob, os
+          import glob, re, xml.etree.ElementTree as ET
 
-          for ext in ("*.xml", "*.json", "*.rs", "*.cpp", "*.hpp", "*.java", "*.kt", "*.dart", "*.html", "*.js"):
-              files = glob.glob(f"src_rawlux/**/{ext}", recursive=True)
-              if files:
-                  print(f"=== FILES ({ext}): {len(files)} ===")
-                  for f in files[:40]:
-                      print(" ", f)
+          print("=== LAYOUT TEXTS ===")
+          for xf in sorted(glob.glob("src_rawlux/app/res/layout/*.xml")):
+              with open(xf, "r", encoding="utf-8", errors="ignore") as f:
+                  for m in re.finditer(r'android:(?:text|hint|contentDescription)="([^"@][^"]*)"', f.read()):
+                      print(f"  [{xf.split('/')[-1]}] {m.group(1)}")
+
+          print("\n=== KOTLIN UI FILES ===")
+          kt_files = sorted(glob.glob("src_rawlux/app/java/**/*.kt", recursive=True))
+          for kf in kt_files:
+              print("FILE:", kf)
+              with open(kf, "r", encoding="utf-8", errors="ignore") as f:
+                  txt = f.read()
+              # Extract human-readable UI strings (Title Case or sentences with spaces)
+              seen = set()
+              for m in re.finditer(r'"([A-Z][A-Za-z0-9 &/\-\(\)\.,:%+–—]{2,90})"', txt):
+                  s = m.group(1)
+                  if s not in seen and not s.startswith(("android.", "com.", "GL_", "VK_", "SELECT ", "CREATE ")):
+                      seen.add(s)
+                      print(f"  {s}")
           EOF
