@@ -1,0 +1,111 @@
+name: Build RawLUX R1.0 PL
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  translate-rawlux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install apktool and apksigner
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openjdk-17-jdk zip unzip curl python3 android-sdk-build-tools
+          mkdir -p tools_bin
+          gh release download --repo iBotPeaches/Apktool --pattern "apktool_*.jar" --dir tools_bin
+          mv tools_bin/apktool_*.jar tools_bin/apktool.jar
+
+      - name: Download RawLUX R1.0 APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p orig_apk
+          gh release download R1.0 --repo koboltzz/RawLUX --pattern "RawLUX-R1.0-arm64-v8a.apk" --dir orig_apk
+          java -jar tools_bin/apktool.jar d -f orig_apk/RawLUX-R1.0-arm64-v8a.apk -o apk_dec
+
+      - name: Extract and translate strings
+        run: |
+          python3 - << 'EOF'
+          import glob, os, xml.etree.ElementTree as ET
+
+          sfile = "apk_dec/res/values/strings.xml"
+          if os.path.isfile(sfile):
+              tree = ET.parse(sfile)
+              print("=== STRINGS.XML IN RAWLUX R1.0 ===")
+              for elem in tree.getroot():
+                  if elem.tag in ("string", "string-array"):
+                      print(f"{elem.attrib.get('name')}: {elem.text}")
+
+          translations = {
+              "Settings": "Ustawienia",
+              "Merge": "Składanie (Merge)",
+              "Battery saver": "Oszczędzanie baterii",
+              "Exposure & metering": "Ekspozycja i pomiar",
+              "Program AE by lens": "Program AE według obiektywu",
+              "Less ghosting in S mode": "Mniej rozmycia w trybie S",
+              "Auto Highlights only": "Automatycznie tylko światła",
+              "Balanced": "Zrównoważony",
+              "Strong": "Mocny",
+              "Highlights only": "Tylko światła",
+              "Processing": "Przetwarzanie",
+              "Queue": "Kolejka",
+              "Burst": "Seria zdjęć",
+              "Last LK-R merge": "Ostatnie składanie LK-R",
+              "JPEG options": "Opcje JPEG",
+              "Chroma denoise": "Odszumianie chrominancji",
+              "Luma denoise": "Odszumianie luminancji",
+              "Masked sharpening": "Wyostrzanie maskowane",
+              "Edge color cleanup": "Czyszczenie koloru krawędzi",
+              "Save DNG": "Zapisuj DNG",
+              "Grid": "Siatka",
+              "Histogram": "Histogram",
+              "Watermark": "Znak wodny",
+              "About": "O aplikacji"
+          }
+
+          if os.path.isfile(sfile):
+              tree = ET.parse(sfile)
+              root = tree.getroot()
+              for elem in root:
+                  if elem.tag == "string" and elem.text in translations:
+                      elem.text = translations[elem.text]
+              os.makedirs("apk_dec/res/values-pl", exist_ok=True)
+              tree.write("apk_dec/res/values-pl/strings.xml", encoding="utf-8", xml_declaration=True)
+
+          smali_files = glob.glob("apk_dec/smali*/**/*.smali", recursive=True)
+          patched = 0
+          for sf in smali_files:
+              with open(sf, "r", encoding="utf-8", errors="ignore") as f:
+                  txt = f.read()
+              new_txt = txt
+              for en_s, pl_s in translations.items():
+                  q_en = f'"{en_s}"'
+                  q_pl = f'"{pl_s}"'
+                  if q_en in new_txt:
+                      new_txt = new_txt.replace(q_en, q_pl)
+              if new_txt != txt:
+                  with open(sf, "w", encoding="utf-8") as f:
+                      f.write(new_txt)
+                  patched += 1
+          print(f"Patched {patched} smali files.")
+          EOF
+
+      - name: Rebuild and sign RawLUX PL APK
+        run: |
+          java -jar tools_bin/apktool.jar b apk_dec -o unsigned.apk
+          zipalign -p 4 unsigned.apk aligned.apk
+          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          apksigner sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out RawLUX-R1.0-PL-arm64-v8a.apk aligned.apk
+          mkdir -p out_apk
+          cp RawLUX-R1.0-PL-arm64-v8a.apk out_apk/
+
+      - name: Upload RawLUX PL APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RawLUX-R1.0-PL
+          path: out_apk/RawLUX-R1.0-PL-arm64-v8a.apk
