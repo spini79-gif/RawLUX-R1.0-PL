@@ -7,37 +7,158 @@ permissions:
   contents: read
 
 jobs:
-  extract-ui-strings:
+  build-rawlux-pl:
     runs-on: ubuntu-latest
     steps:
-      - name: Clone official RawLUX source
+      - name: Install apktool and apksigner
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh repo clone koboltzz/RawLUX src_rawlux -- --depth 1
+          sudo apt-get update
+          sudo apt-get install -y openjdk-17-jdk zip unzip curl python3 android-sdk-build-tools
+          mkdir -p tools_bin
+          gh release download --repo iBotPeaches/Apktool --pattern "apktool_*.jar" --dir tools_bin
+          mv tools_bin/apktool_*.jar tools_bin/apktool.jar
 
-      - name: Dump all UI texts from app/java and app/res
+      - name: Download RawLUX R1.0 APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p orig_apk
+          gh release download R1.0 --repo koboltzz/RawLUX --pattern "RawLUX-R1.0-arm64-v8a.apk" --dir orig_apk
+          java -jar tools_bin/apktool.jar d -f orig_apk/RawLUX-R1.0-arm64-v8a.apk -o apk_dec
+
+      - name: Translate UI layouts, strings and Smali (with Unicode escape)
         run: |
           python3 - << 'EOF'
-          import glob, re, xml.etree.ElementTree as ET
+          import glob, os, xml.etree.ElementTree as ET
 
-          print("=== LAYOUT TEXTS ===")
-          for xf in sorted(glob.glob("src_rawlux/app/res/layout/*.xml")):
+          translations = {
+              # Main menu & categories
+              "Settings": "Ustawienia",
+              "General": "Ogólne",
+              "Capture": "Przechwytywanie",
+              "Merge": "Składanie (Merge)",
+              "Exposure & metering": "Ekspozycja i pomiar",
+              "Exposure & Metering": "Ekspozycja i pomiar",
+              "JPEG options": "Opcje JPEG",
+              "JPEG Options": "Opcje JPEG",
+              "Output": "Wyjście i zapis",
+              "Viewfinder": "Wizjer",
+              "Advanced": "Zaawansowane",
+              "Debug": "Diagnostyka",
+              "About": "O aplikacji",
+
+              # Specific settings from RawLUX R1.0
+              "Battery saver": "Oszczędzanie baterii",
+              "Battery Saver": "Oszczędzanie baterii",
+              "Program AE by lens": "Program AE według obiektywu",
+              "Less ghosting in S mode": "Mniej rozmycia ruchu w trybie S",
+              "Auto Highlights only": "Automatycznie tylko światła",
+              "Auto highlights only": "Automatycznie tylko światła",
+              "Balanced": "Zrównoważony",
+              "Strong": "Mocny",
+              "Highlights only": "Tylko światła",
+              "Chroma denoise": "Odszumianie chrominancji",
+              "Luma denoise": "Odszumianie luminancji",
+              "Masked sharpening": "Wyostrzanie maskowane",
+              "Edge color cleanup": "Czyszczenie koloru krawędzi",
+              "Save DNG": "Zapisuj DNG",
+              "Save source burst": "Zapisuj klatki źródłowe serii",
+              "Burst length": "Długość serii klatek",
+              "Grid": "Siatka",
+              "Histogram": "Histogram",
+              "Level": "Poziomica",
+              "Focus peaking": "Wspomaganie ostrości (Peaking)",
+              "Watermark": "Znak wodny",
+              "Location": "Lokalizacja GPS",
+              "Shutter sound": "Dźwięk migawki",
+              "Volume keys": "Przyciski głośności",
+              "Reset to defaults": "Przywróć ustawienia domyślne",
+              "Restore RawLUX color profile": "Przywróć profil kolorów RawLUX",
+              "Original RawLens look": "Oryginalny wygląd RawLens",
+
+              # Statuses, queue & reports
+              "Processing": "Przetwarzanie",
+              "Queue": "Kolejka",
+              "READY": "GOTOWY",
+              "Burst": "Seria zdjęć",
+              "Last LK-R merge": "Ostatnie składanie LK-R",
+              "JPEG details": "Szczegóły JPEG",
+              "Close": "Zamknij",
+              "Cancel": "Anuluj",
+              "OK": "OK",
+              "Done": "Gotowe",
+              "Reset": "Resetuj",
+              "Apply": "Zastosuj"
+          }
+
+          def to_smali_unicode(s):
+              out = []
+              for ch in s:
+                  if ord(ch) > 127:
+                      out.append(f"\\u{ord(ch):04x}")
+                  elif ch == '"':
+                      out.append('\\"')
+                  else:
+                      out.append(ch)
+              return "".join(out)
+
+          # 1. Patch layout XML files directly
+          layout_patched = 0
+          for xf in glob.glob("apk_dec/res/layout*/*.xml"):
               with open(xf, "r", encoding="utf-8", errors="ignore") as f:
-                  for m in re.finditer(r'android:(?:text|hint|contentDescription)="([^"@][^"]*)"', f.read()):
-                      print(f"  [{xf.split('/')[-1]}] {m.group(1)}")
-
-          print("\n=== KOTLIN UI FILES ===")
-          kt_files = sorted(glob.glob("src_rawlux/app/java/**/*.kt", recursive=True))
-          for kf in kt_files:
-              print("FILE:", kf)
-              with open(kf, "r", encoding="utf-8", errors="ignore") as f:
                   txt = f.read()
-              # Extract human-readable UI strings (Title Case or sentences with spaces)
-              seen = set()
-              for m in re.finditer(r'"([A-Z][A-Za-z0-9 &/\-\(\)\.,:%+–—]{2,90})"', txt):
-                  s = m.group(1)
-                  if s not in seen and not s.startswith(("android.", "com.", "GL_", "VK_", "SELECT ", "CREATE ")):
-                      seen.add(s)
-                      print(f"  {s}")
+              new_txt = txt
+              for en_s, pl_s in translations.items():
+                  new_txt = new_txt.replace(f'android:text="{en_s}"', f'android:text="{pl_s}"')
+                  new_txt = new_txt.replace(f'android:hint="{en_s}"', f'android:hint="{pl_s}"')
+              if new_txt != txt:
+                  with open(xf, "w", encoding="utf-8") as f:
+                      f.write(new_txt)
+                  layout_patched += 1
+
+          # 2. Patch strings.xml + values-pl
+          sfile = "apk_dec/res/values/strings.xml"
+          if os.path.isfile(sfile):
+              tree = ET.parse(sfile)
+              for elem in tree.getroot():
+                  if elem.tag == "string" and elem.text in translations:
+                      elem.text = translations[elem.text]
+              tree.write(sfile, encoding="utf-8", xml_declaration=True)
+              os.makedirs("apk_dec/res/values-pl", exist_ok=True)
+              tree.write("apk_dec/res/values-pl/strings.xml", encoding="utf-8", xml_declaration=True)
+
+          # 3. Patch Smali files using Kotlin's exact \uXXXX Unicode escape format
+          smali_patched = 0
+          for sf in glob.glob("apk_dec/smali*/**/*.smali", recursive=True):
+              with open(sf, "r", encoding="utf-8", errors="ignore") as f:
+                  txt = f.read()
+              new_txt = txt
+              for en_s, pl_s in translations.items():
+                  q_en = f'"{en_s}"'
+                  q_pl = f'"{to_smali_unicode(pl_s)}"'
+                  if q_en in new_txt:
+                      new_txt = new_txt.replace(q_en, q_pl)
+              if new_txt != txt:
+                  with open(sf, "w", encoding="utf-8") as f:
+                      f.write(new_txt)
+                  smali_patched += 1
+
+          print(f"Patched {layout_patched} layout XMLs and {smali_patched} Smali files!")
           EOF
+
+      - name: Rebuild and sign RawLUX PL APK
+        run: |
+          java -jar tools_bin/apktool.jar b apk_dec -o unsigned.apk
+          zipalign -p 4 unsigned.apk aligned.apk
+          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          apksigner sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out RawLUX-R1.0-PL-arm64-v8a.apk aligned.apk
+          mkdir -p out_apk
+          cp RawLUX-R1.0-PL-arm64-v8a.apk out_apk/
+
+      - name: Upload RawLUX PL APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RawLUX-R1.0-PL
+          path: out_apk/RawLUX-R1.0-PL-arm64-v8a.apk
